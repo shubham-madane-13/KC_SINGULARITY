@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Golden Hour · Ambulance Routing & Hospital Pre-Alert · Mumbai</title>
+<meta name="description" content="Readiness-aware ambulance routing and hospital pre-alert for Mumbai (decision-support prototype).">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f4c5c'/%3E%3Cpath d='M14 7h4v7h7v4h-7v7h-4v-7H7v-4h7z' fill='white'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo"><svg viewBox="0 0 32 32" width="22" height="22"><path d="M14 6h4v8h8v4h-8v8h-4v-8H6v-4h8z" fill="currentColor"/></svg></span>
+    <div><div class="brand-name">Golden Hour</div><div class="brand-sub">Ambulance routing &amp; hospital pre-alert · Mumbai</div></div>
+  </div>
+  <nav class="tabs" id="tabs" role="tablist">
+    <button data-tab="dispatch" class="active" role="tab">Dispatch</button>
+    <button data-tab="hospital" role="tab">Hospital</button>
+    <button data-tab="crew" role="tab">Ambulance crew</button>
+    <button data-tab="family" role="tab">Family</button>
+    <button data-tab="about" role="tab">Method &amp; data</button>
+  </nav>
+  <div class="simbar" id="simbar" aria-label="Simulation controls">
+    <div class="clock"><span id="simClock">--:--</span><span class="pill" id="simPeriod">—</span></div>
+    <label class="mini">Time <select id="simHour">
+      <option value="auto">Live (IST)</option><option value="9">09:00 · morning peak</option><option value="14">14:00 · off-peak</option>
+      <option value="18.5">18:30 · evening peak</option><option value="2">02:00 · night</option></select></label>
+    <label class="mini">Speed <select id="simSpeed"><option value="1">1×</option><option value="5">5×</option><option value="15">15×</option><option value="30">30×</option><option value="60">60×</option></select></label>
+    <label class="toggle"><input type="checkbox" id="simMonsoon"><span>Monsoon</span></label>
+    <button class="btn ghost sm" id="simReset" title="Reset all simulated data">Reset demo</button>
+  </div>
+</header>
+<div class="disclaimer" role="note">Prototype · hospital readiness data is <b>simulated</b>; hospital names and locations are real, approximate. Decision support only — crews and dispatchers retain clinical and operational judgement.</div>
+
+<main>
+<!-- DISPATCH -->
+<section id="view-dispatch" class="view active">
+  <div class="dispatch-grid">
+    <aside class="col-left">
+      <div class="card">
+        <h2>New emergency</h2>
+        <label class="field">Incident location
+          <select id="scenePreset"><option value="">Pick a Mumbai locality…</option></select>
+          <span class="hint">…or click anywhere on the map.</span>
+        </label>
+        <div class="field">Emergency type<div class="chips" id="typeChips"></div></div>
+        <div class="field">Severity
+          <div class="seg" id="sevSeg">
+            <button data-sev="1">Stable</button><button data-sev="2" class="on">Serious</button><button data-sev="3">Critical</button>
+          </div>
+        </div>
+        <details class="patient" id="patientBox">
+          <summary>Patient details <span class="hint inline">minimum necessary · no names or phone numbers</span></summary>
+          <div id="patientFields" class="grid2"></div>
+          <button type="button" class="btn sm ghost" id="sampleBtn">Load sample patient</button>
+          <p class="hint">Only the fields clinically needed for this emergency type are shared with the receiving hospital (DPDP Act 2023 purpose limitation).</p>
+        </details>
+      </div>
+      <div class="card" id="activeCard">
+        <h2>Active incidents <span class="count" id="activeCount">0</span></h2>
+        <div id="incidentList" class="stack"></div>
+      </div>
+    </aside>
+    <section class="col-map">
+      <div class="map-wrap">
+        <div id="map-dispatch" class="map"></div>
+        <div class="map-legend">
+          <div class="lg-title">Hospital readiness</div>
+          <span><i class="dot ready"></i>Ready</span><span><i class="dot limited"></i>Limited</span><span><i class="dot busy"></i>At capacity</span><span><i class="dot stale"></i>Stale data</span><span><i class="dot unknown"></i>No feed</span>
+          <label class="toggle sm"><input type="checkbox" id="ovHot" checked><span>Congestion corridors</span></label>
+          <label class="toggle sm"><input type="checkbox" id="ovFlood" checked><span>Flood-prone zones</span></label>
+        </div>
+      </div>
+    </section>
+    <aside class="col-right">
+      <div class="card" id="recCard">
+        <h2>Recommended destination</h2>
+        <div id="recBody"><div class="empty">Choose an incident location and emergency type to see ranked hospitals with live readiness, ETA and redirect risk.</div></div>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- HOSPITAL -->
+<section id="view-hospital" class="view">
+  <div class="split">
+    <div class="card wide">
+      <div class="row between">
+        <div><h2>Hospital console</h2><div class="hint">Emergency department view — incoming ambulances and readiness reporting</div></div>
+        <label class="field inline">Hospital <select id="hospSel"></select></label>
+      </div>
+      <div id="hospHeader"></div>
+      <h3>Incoming pre-alerts</h3>
+      <div id="hospAlerts" class="stack"></div>
+    </div>
+    <div class="card">
+      <h2>Report readiness</h2>
+      <p class="hint">Hospitals with a live API feed push this automatically. Hospitals without one can start reporting here in seconds — the system then treats them as a manual feed and tracks how fresh the data is.</p>
+      <div id="readinessForm"></div>
+    </div>
+  </div>
+</section>
+
+<!-- CREW -->
+<section id="view-crew" class="view">
+  <div class="crew-wrap">
+    <div class="card">
+      <div class="row between">
+        <h2>Ambulance crew</h2>
+        <label class="field inline">Unit <select id="crewSel"></select></label>
+      </div>
+      <div id="crewBody"><div class="empty">No active assignment for this unit. Create an incident from the Dispatch tab.</div></div>
+    </div>
+    <div class="card">
+      <div class="row between"><h3 class="nm">Connectivity</h3>
+        <label class="toggle"><input type="checkbox" id="offlineToggle"><span>Simulate tunnel / no signal</span></label></div>
+      <div id="syncState" class="hint"></div>
+      <div id="map-crew" class="map small"></div>
+    </div>
+  </div>
+</section>
+
+<!-- FAMILY -->
+<section id="view-family" class="view">
+  <div class="family-wrap">
+    <div class="card">
+      <h2>Track an ambulance</h2>
+      <p class="hint">Families receive the destination hospital and expected arrival time only — no clinical information.</p>
+      <form id="trackForm" class="row"><input id="trackCode" placeholder="Tracking code (e.g. 3fa91c0b2d)" autocomplete="off" maxlength="20"><button class="btn primary" type="submit">Track</button></form>
+      <div id="trackBody"></div>
+    </div>
+    <div class="card"><div id="map-family" class="map small"></div></div>
+  </div>
+</section>
+
+<!-- ABOUT -->
+<section id="view-about" class="view"><div class="about" id="aboutBody"></div></section>
+</main>
+
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-box" id="modalBox"></div></div>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<script src="vendor/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
